@@ -3,7 +3,9 @@ import os
 import re
 import shutil
 import tempfile
+import unicodedata
 from time import sleep
+from urllib.parse import quote
 
 import requests
 from app import get_user_context
@@ -66,6 +68,26 @@ def client_error_message(exception):
         return str(exception)
     logger.exception("Request failed", exc_info=exception)  # noqa: LOG004
     return f"{get_error_code(ErrorCode.UNKNOWN_ERROR, get_write())} Something went wrong, check the storage-api logs"
+
+
+def _download_name(requested_name, key):
+    """The name to save a download under, keeping the stored file's extension."""
+    name = "".join(char for char in requested_name or "" if char.isprintable())
+    extension = os.path.splitext(key)[1]
+    if name and not name.lower().endswith(extension.lower()):
+        name += extension
+    return name
+
+
+def _filename_params(name):
+    # Same as Flask's send_file: an ASCII fallback plus the RFC 5987 UTF-8 name.
+    if name.isascii():
+        return {"filename": name}
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore")
+    return {
+        "filename": ascii_name.decode("ascii"),
+        "filename*": f"UTF-8''{quote(name, safe='!#$&+^`|~')}",
+    }
 
 
 class BaseResource(Resource):
@@ -186,6 +208,10 @@ class BaseResource(Resource):
         headers["Accept-Ranges"] = "bytes"
         headers["Content-Type"] = content_type
         headers["X-Content-Type-Options"] = "nosniff"
+        if download_name := _download_name(request.args.get("filename"), key):
+            headers.set(
+                "Content-Disposition", "attachment", **_filename_params(download_name)
+            )
         if content_type in SANDBOXED_CONTENT_TYPES:
             # blocks scripts in user-uploaded markup, display still works
             headers["Content-Security-Policy"] = "sandbox"
