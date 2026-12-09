@@ -89,7 +89,13 @@ class StreamedS3Store:
             is_duplicate = False
         except DuplicateFileException as exception:
             self.abort_stream(stream_id=stream_id, key=key)
-            filename = str(exception).split("existing_file:")[-1].split(" ")[0]
+            filename = (
+                exception.filename
+                or str(exception)
+                .split("existing_file:")[-1]
+                .split(" - Duplicate file")[0]
+                .strip()
+            )
             is_duplicate = True
         else:
             parts = [
