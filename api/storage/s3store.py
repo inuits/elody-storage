@@ -32,6 +32,7 @@ from elody.exceptions import (
     NotFoundException,
 )
 from elody.util import get_mimetype_from_filename
+from flask import g, has_request_context
 from humanfriendly import parse_size
 from PIL import ExifTags, Image, TiffImagePlugin
 from pymediainfo import MediaInfo
@@ -72,9 +73,9 @@ NEW_STORAGE_ENABLED = os.getenv("NEW_STORAGE_ENABLED", "False") in {
 }
 ROUTING_KEY_PREFIX = os.getenv("ROUTING_KEY_PREFIX", "dams")
 
-CONFLICT_RETRY_ATTEMPTS = 4
-CONFLICT_RETRY_DELAYS = (0.25, 0.5, 1.0)
-CONFLICT_RETRY_JITTER = 0.1
+CONFLICT_RETRY_ATTEMPTS = 6
+# One wait fewer than the attempts: there is no wait after the last attempt
+CONFLICT_RETRY_DELAYS = (0.25, 0.5, 1.0, 2.0, 4.0)
 OPTIMISTIC_CONCURRENCY_MESSAGE = "Optimistic concurrency failure"
 
 
@@ -98,8 +99,16 @@ class S3StorageManager:
         )
         self.collection_api_url = os.getenv("COLLECTION_API_URL")
         self.storage_api_url = os.getenv("STORAGE_API_URL")
-        self.headers = None
-        self.session = requests.Session()
+        # This manager is a singleton shared by every request thread, so the
+        # caller's headers must never live on it. Inside a request they are kept
+        # on flask.g (see set_headers); anything outside a request, like the
+        # queue consumers, uses this service session.
+        self._service_headers = {
+            "Authorization": f"Bearer {os.getenv('STATIC_JWT', '').strip()}",
+            "X-From-Service": "storage-api",
+        }
+        self._service_session = requests.Session()
+        self._service_session.headers.update(self._service_headers)
         self.duplicate_file_check = os.getenv("DUPLICATE_FILE_CHECK", "True") in {
             True,
             "true",
@@ -110,11 +119,29 @@ class S3StorageManager:
         )
         self.access_control_type = os.getenv("ACCESS_CONTROL_TYPE", "deny").lower()
 
+    @property
+    def headers(self):
+        if has_request_context() and (headers := g.get("storage_headers")) is not None:
+            return headers
+        return self._service_headers
+
+    @property
+    def session(self):
+        if has_request_context() and (session := g.get("storage_session")) is not None:
+            return session
+        return self._service_session
+
     def set_headers(self, headers):
-        self.headers = headers
-        self.session.headers.pop("Authorization", None)
-        self.session.headers.pop("X-API-Key", None)
-        self.session.headers.update(headers)
+        if not has_request_context():
+            raise RuntimeError(
+                "The headers of a caller can only be set while handling a request"
+            )
+        # A new session per request: the headers of this caller must not be
+        # visible to, or replaced by, any other request running at the same time
+        session = requests.Session()
+        session.headers.update(headers)
+        g.storage_headers = dict(headers)
+        g.storage_session = session
 
     def __calculate_md5(self, file):
         hash_obj = hashlib.md5()
@@ -389,10 +416,10 @@ class S3StorageManager:
         return response
 
     def __wait_before_conflict_retry(self, attempt):
-        sleep(
-            CONFLICT_RETRY_DELAYS[attempt - 1]
-            + random.uniform(0, CONFLICT_RETRY_JITTER)
-        )
+        # The jitter grows with the delay, so writers that conflicted together
+        # spread out instead of retrying in step
+        delay = CONFLICT_RETRY_DELAYS[attempt - 1]
+        sleep(delay + random.uniform(0, delay))
 
     def __signal_file_uploaded(
         self,
