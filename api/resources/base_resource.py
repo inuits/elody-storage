@@ -4,6 +4,7 @@ import re
 import shutil
 import tempfile
 import unicodedata
+from pathlib import Path
 from time import sleep
 from urllib.parse import quote
 
@@ -70,10 +71,10 @@ def client_error_message(exception):
     return f"{get_error_code(ErrorCode.UNKNOWN_ERROR, get_write())} Something went wrong, check the storage-api logs"
 
 
-def _download_name(requested_name, key):
+def _download_name(requested_name: str, key: str):
     """The name to save a download under, keeping the stored file's extension."""
     name = "".join(char for char in requested_name or "" if char.isprintable())
-    extension = os.path.splitext(key)[1]
+    extension = Path(key).suffix
     if name and not name.lower().endswith(extension.lower()):
         name += extension
     return name
@@ -108,7 +109,9 @@ class BaseResource(Resource):
     def __get_auth_headers(self):
         try:
             user_context = get_user_context()
-            tenant = user_context.auth_objects.get("api_key") or user_context.x_tenant.id
+            tenant = (
+                user_context.auth_objects.get("api_key") or user_context.x_tenant.id
+            )
         except NoUserContextException:
             tenant = request.headers.get("X-API-Key", os.getenv("STATIC_APIKEY"))
         # secrets often arrive with a trailing newline, which requests rejects

@@ -43,6 +43,7 @@ from storage_exceptions import (
     InvalidTextEncodingException,
     MissingBucketnameException,
 )
+from utils import check_low_prio
 
 # Built-in table only: a fresh MimeTypes() ignores /etc/mime.types, so the
 # result does not depend on the container image.
@@ -85,6 +86,7 @@ def _parse_etag(value):
     if not value:
         return None
     return value.strip().removeprefix("W/").strip('"') or None
+
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -430,6 +432,7 @@ class S3StorageManager:
         ticket=None,
         parent_job_id=None,
     ):
+        low_priority = check_low_prio()
         attributes = {"type": "dams.file_uploaded", "source": "storage-api"}
         data = {
             "mediafile": mediafile,
@@ -444,6 +447,7 @@ class S3StorageManager:
         get_rabbit().send(
             event,
             routing_key=f"{ROUTING_KEY_PREFIX}.file_uploaded.{cleaned_mimetype_routing}",
+            priority=1 if low_priority else 4,
         )
 
     def __update_mediafile_information(
@@ -504,8 +508,7 @@ class S3StorageManager:
                 headers={"If-Match": version} if version else {},
             )
             is_conflict = resp.status_code == 412 or (
-                resp.status_code == 409
-                and OPTIMISTIC_CONCURRENCY_MESSAGE in resp.text
+                resp.status_code == 409 and OPTIMISTIC_CONCURRENCY_MESSAGE in resp.text
             )
             if not is_conflict or attempt == CONFLICT_RETRY_ATTEMPTS:
                 break

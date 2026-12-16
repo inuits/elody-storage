@@ -10,7 +10,10 @@ class Upload(BaseResource):
     def post(self):
         parent_job_id = request.args.get("parent_job_id")
         user = self.get_user_from_request_and_ticket(request)
-        return self._handle_file_upload(parent_job_id=parent_job_id, user=user)
+        return self._handle_file_upload(
+            parent_job_id=parent_job_id,
+            user=user,
+        )
 
 
 class UploadWithTicket(BaseResource):
@@ -23,7 +26,9 @@ class UploadWithTicket(BaseResource):
             return client_error_message(ex), 400
 
         return self._handle_file_upload(
-            ticket=ticket, parent_job_id=parent_job_id, user=user
+            ticket=ticket,
+            parent_job_id=parent_job_id,
+            user=user,
         )
 
 
@@ -45,7 +50,10 @@ class UploadKeyWithTicket(BaseResource):
             return client_error_message(ex), 400
 
         return self._handle_file_upload(
-            key=key, ticket=ticket, parent_job_id=parent_job_id, user=user
+            key=key,
+            ticket=ticket,
+            parent_job_id=parent_job_id,
+            user=user,
         )
 
 
