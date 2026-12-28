@@ -30,6 +30,13 @@ Flask service that fronts an S3-compatible object store (MinIO in local dev, any
 | `POST` | `/upload/complete-stream` | Finalize the multi-part upload. |
 | `POST` | `/upload/abort-stream` | Discard a partial upload. |
 
+`init-stream` and `complete-stream` accept an optional `ticket_id` (query parameter on `init-stream`, which echoes it in its response; JSON field on `complete-stream`). It makes the streamed upload store the file in the same place as `/upload-with-ticket`:
+
+- If the ticket's `location` contains a folder (for example `<api_key>/<filename>`), the file is stored as `<folder>/<md5>-<name>`, duplicates are checked inside that folder only, and a duplicate gives `409` and removes the new, empty mediafile.
+- If the ticket's `location` has no folder, or no `ticket_id` is sent, the ticket is ignored and the file is stored as `<md5>-<name>` in the bucket root, as before.
+- A ticket with a folder must carry the `mediafile_id` of the upload and the upload bucket, otherwise the request fails with `400`.
+- `init-stream` rejects an expired ticket. `complete-stream` accepts an expired ticket, because a large upload can outlast the ticket lifespan, but a ticket that has already been cleaned up gives `404`.
+
 ### Downloads
 
 | Method | Path | Purpose |

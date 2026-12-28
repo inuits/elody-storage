@@ -78,9 +78,12 @@ class StreamedS3Store:
         chunks_info: list[dict],
         file_info: dict,
         legacy_store,
+        ticket: dict | None = None,
     ):
         bucket_name = self.__get_bucket()
         filename = f"{file_info['md5sum']}-{file_info['name']}"
+        if ticket and (scope := ticket["location"].rpartition("/")[0]):
+            filename = f"{scope}/{filename}"
 
         try:
             legacy_store.check_file_exists(
@@ -128,7 +131,7 @@ class StreamedS3Store:
                         file=file_part,
                         mediafile_id=key,
                         key=filename,
-                        ticket=None,
+                        ticket=ticket,
                         parent_job_id=None,
                         md5sum=file_info["md5sum"],
                         skip_s3_upload=True,

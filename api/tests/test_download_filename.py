@@ -29,9 +29,9 @@ def test_saves_the_file_under_the_requested_name():
 def test_encodes_a_requested_name_with_non_ascii_characters():
     response = download("?filename=Ça va.zip")
 
-    assert "filename*=UTF-8''%C3%87a%20va.zip" in response.headers[
-        "Content-Disposition"
-    ]
+    assert (
+        "filename*=UTF-8''%C3%87a%20va.zip" in response.headers["Content-Disposition"]
+    )
 
 
 def test_leaves_the_name_to_the_browser_without_a_requested_name():

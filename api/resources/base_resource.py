@@ -166,7 +166,7 @@ class BaseResource(Resource):
             f"{get_error_code(ErrorCode.NO_FILENAME_SPECIFIED, get_write())} Could not determine filename for upload",
         )
 
-    def _get_ticket(self, ticket_id, api_key_hash=None):
+    def _get_ticket(self, ticket_id, api_key_hash=None, allow_expired=False):
         if not ticket_id:
             raise MissingTicketIdException(
                 f"{get_error_code(ErrorCode.NO_TICKET_ID_SPECIFIED, get_write())} No ticket id given",
@@ -193,7 +193,7 @@ class BaseResource(Resource):
                 )
             response.raise_for_status()
         ticket = response.json()
-        if ticket.get("is_expired", True):
+        if not allow_expired and ticket.get("is_expired", True):
             raise ExpiredTicketException(
                 f"{get_error_code(ErrorCode.TICKET_EXPIRED, get_write())} Ticket is expired",
             )
