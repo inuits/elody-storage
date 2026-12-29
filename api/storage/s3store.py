@@ -518,6 +518,12 @@ class S3StorageManager:
             self.__wait_before_conflict_retry(attempt)
             document = self._get_mediafile(mediafile_id, include_etag=True)
             version = document.pop("_etag", None)
+        if resp.status_code == 409 and not is_conflict and md5sum in resp.text:
+            raise DuplicateFileException(
+                f"{get_error_code(ErrorCode.DUPLICATE_FILE, get_write())}  | existing_file:{new_key} - Duplicate file {mediafile['original_filename']} matches existing file {new_key}.",
+                new_key,
+                md5sum,
+            )
         resp.raise_for_status()
         if (
             file_content
@@ -848,14 +854,20 @@ class S3StorageManager:
             mediafile["filesize"] = self.__get_filesize_s3(
                 key, bucket
             ) or self.__get_filesize(file)
-            self.__update_mediafile_information(
-                mediafile,
-                md5sum,
-                key,
-                mimetype,
-                exif_data,
-                file_content=file_content,
-            )
+            try:
+                self.__update_mediafile_information(
+                    mediafile,
+                    md5sum,
+                    key,
+                    mimetype,
+                    exif_data,
+                    file_content=file_content,
+                )
+            except DuplicateFileException as ex:
+                # Known in the database, but its file was missing from storage
+                self.__handle_duplicate_file(
+                    mediafile, mimetype, ex.md5sum, ex.filename, ex.message
+                )
             mediafile = self._get_mediafile(mediafile_id)
             download_url = urlparse(mediafile["original_file_location"])
             self.__signal_file_uploaded(
